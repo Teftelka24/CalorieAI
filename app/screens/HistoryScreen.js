@@ -1,33 +1,15 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { useState, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getMeals, updateMeal } from '../utils/storage';
-
-function getDayKey(daysAgo) {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return `meals_${d.getFullYear()}_${d.getMonth()}_${d.getDate()}`;
-}
-
-function getDayLabel(daysAgo) {
-  if (daysAgo === 0) return 'Сегодня';
-  if (daysAgo === 1) return 'Вчера';
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-}
-
-function formatTime(iso) {
-  const d = new Date(iso);
-  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-}
+import { getMeals, updateMeal, deleteMeal } from '../utils/storage';
+import { COLORS } from '../utils/constants';
+import { getDayKey, getDayLabel, formatTime, recalcByPortion } from '../utils/helpers';
 
 export default function HistoryScreen() {
   const [days, setDays] = useState([]);
   const [editModal, setEditModal] = useState(false);
   const [editingMeal, setEditingMeal] = useState(null);
-  const [editingDayIndex, setEditingDayIndex] = useState(null);
+  const [editingDayKey, setEditingDayKey] = useState(null);
   const [editingMealIndex, setEditingMealIndex] = useState(null);
   const [editName, setEditName] = useState('');
   const [editPortion, setEditPortion] = useState('');
@@ -42,34 +24,32 @@ export default function HistoryScreen() {
   const loadHistory = async () => {
     const result = [];
     for (let i = 0; i < 7; i++) {
-      const meals = await getMeals(getDayKey(i));
+      const dayKey = getDayKey(i);
+      const meals = await getMeals(dayKey);
       if (meals.length > 0) {
         const totalCal = meals.reduce((s, m) => s + (m.calories || 0), 0);
         const totalProtein = meals.reduce((s, m) => s + (m.protein_g || 0), 0);
-        result.push({ label: getDayLabel(i), daysAgo: i, meals, totalCal, totalProtein });
+        result.push({ label: getDayLabel(i), dayKey, meals, totalCal, totalProtein });
       }
     }
     setDays(result);
   };
 
-  const deleteMeal = async (dayIndex, mealIndex) => {
+  const confirmDelete = (dayKey, mealIndex) => {
     Alert.alert('Удалить?', 'Убрать этот приём пищи?', [
       { text: 'Отмена', style: 'cancel' },
       {
         text: 'Удалить', style: 'destructive',
         onPress: async () => {
-          const key = getDayKey(dayIndex);
-          const meals = await getMeals(key);
-          meals.splice(mealIndex, 1);
-          await AsyncStorage.setItem(key, JSON.stringify(meals));
+          await deleteMeal(dayKey, mealIndex);
           loadHistory();
         },
       },
     ]);
   };
 
-  const openEdit = (dayIndex, mealIndex, meal) => {
-    setEditingDayIndex(dayIndex);
+  const openEdit = (dayKey, mealIndex, meal) => {
+    setEditingDayKey(dayKey);
     setEditingMealIndex(mealIndex);
     setEditingMeal(meal);
     setEditOriginal(meal);
@@ -82,28 +62,16 @@ export default function HistoryScreen() {
     setEditPortion(val);
     const newPortion = parseFloat(val);
     if (!newPortion || !editOriginal) return;
-    const ratio = newPortion / editOriginal.portion_g;
-    setEditingMeal({
-      ...editOriginal,
-      portion_g: newPortion,
-      calories: Math.round(editOriginal.calories * ratio),
-      protein_g: Math.round(editOriginal.protein_g * ratio * 10) / 10,
-      fat_g: Math.round(editOriginal.fat_g * ratio * 10) / 10,
-      carbs_g: Math.round(editOriginal.carbs_g * ratio * 10) / 10,
-      amino_acids: Object.fromEntries(
-        Object.entries(editOriginal.amino_acids || {}).map(([k, v]) => [k, Math.round(v * ratio * 10) / 10])
-      ),
-    });
+    setEditingMeal(recalcByPortion(editOriginal, newPortion));
   };
 
   const saveEdit = async () => {
-    const dayKey = getDayKey(editingDayIndex);
     const finalMeal = {
       ...editingMeal,
       name: editName,
       portion_g: parseFloat(editPortion) || editingMeal.portion_g,
     };
-    await updateMeal(dayKey, editingMealIndex, finalMeal);
+    await updateMeal(editingDayKey, editingMealIndex, finalMeal);
     setEditModal(false);
     loadHistory();
   };
@@ -137,7 +105,7 @@ export default function HistoryScreen() {
               <TouchableOpacity
                 key={mealIndex}
                 style={styles.mealCard}
-                onPress={() => openEdit(day.daysAgo, mealIndex, meal)}
+                onPress={() => openEdit(day.dayKey, mealIndex, meal)}
                 activeOpacity={0.7}
               >
                 <View style={styles.mealTop}>
@@ -146,7 +114,7 @@ export default function HistoryScreen() {
                     <Text style={styles.mealTime}>{formatTime(meal.time)} · ✏️ нажми чтобы изменить</Text>
                   </View>
                   <TouchableOpacity
-                    onPress={(e) => { e.stopPropagation(); deleteMeal(day.daysAgo, mealIndex); }}
+                    onPress={(e) => { e.stopPropagation(); confirmDelete(day.dayKey, mealIndex); }}
                     style={styles.deleteBtn}
                   >
                     <Text style={styles.deleteIcon}>🗑</Text>
@@ -165,7 +133,6 @@ export default function HistoryScreen() {
         ))}
       </ScrollView>
 
-      {/* Модалка редактирования */}
       <Modal visible={editModal} transparent animationType="slide">
         <KeyboardAvoidingView
           style={styles.modalOverlay}
@@ -175,11 +142,7 @@ export default function HistoryScreen() {
             <Text style={styles.modalTitle}>Редактировать приём</Text>
 
             <Text style={styles.fieldLabel}>Название</Text>
-            <TextInput
-              style={styles.input}
-              value={editName}
-              onChangeText={setEditName}
-            />
+            <TextInput style={styles.input} value={editName} onChangeText={setEditName} />
 
             <Text style={styles.fieldLabel}>Граммовка</Text>
             <View style={styles.portionRow}>
@@ -194,22 +157,17 @@ export default function HistoryScreen() {
 
             {editingMeal && (
               <View style={styles.macrosPreview}>
-                <View style={styles.macroItem}>
-                  <Text style={styles.macroValue}>{editingMeal.calories}</Text>
-                  <Text style={styles.macroLabel}>ккал</Text>
-                </View>
-                <View style={styles.macroItem}>
-                  <Text style={styles.macroValue}>{editingMeal.protein_g}г</Text>
-                  <Text style={styles.macroLabel}>белок</Text>
-                </View>
-                <View style={styles.macroItem}>
-                  <Text style={styles.macroValue}>{editingMeal.fat_g}г</Text>
-                  <Text style={styles.macroLabel}>жиры</Text>
-                </View>
-                <View style={styles.macroItem}>
-                  <Text style={styles.macroValue}>{editingMeal.carbs_g}г</Text>
-                  <Text style={styles.macroLabel}>углеводы</Text>
-                </View>
+                {[
+                  { label: 'ккал', value: editingMeal.calories },
+                  { label: 'белок', value: `${editingMeal.protein_g}г` },
+                  { label: 'жиры', value: `${editingMeal.fat_g}г` },
+                  { label: 'углеводы', value: `${editingMeal.carbs_g}г` },
+                ].map(({ label, value }) => (
+                  <View key={label} style={styles.macroItem}>
+                    <Text style={styles.macroValue}>{value}</Text>
+                    <Text style={styles.macroLabel}>{label}</Text>
+                  </View>
+                ))}
               </View>
             )}
 
@@ -229,55 +187,55 @@ export default function HistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
+  container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 20, paddingTop: 60, gap: 20 },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#1a1a1a' },
+  title: { fontSize: 28, fontWeight: 'bold', color: COLORS.text },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  emptyText: { fontSize: 18, color: '#888' },
-  emptyHint: { fontSize: 14, color: '#aaa' },
+  emptyText: { fontSize: 18, color: COLORS.textGray },
+  emptyHint: { fontSize: 14, color: COLORS.textLight },
   dayBlock: { gap: 10 },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  dayLabel: { fontSize: 16, fontWeight: '700', color: '#1a1a1a' },
+  dayLabel: { fontSize: 16, fontWeight: '700', color: COLORS.text },
   dayStats: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dayStat: { fontSize: 13, color: '#4CAF50', fontWeight: '600' },
+  dayStat: { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
   dayStatSep: { color: '#ccc' },
-  mealCard: { backgroundColor: '#fff', borderRadius: 14, padding: 16, gap: 10 },
+  mealCard: { backgroundColor: COLORS.white, borderRadius: 14, padding: 16, gap: 10 },
   mealTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   mealInfo: { flex: 1 },
-  mealName: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
-  mealTime: { fontSize: 11, color: '#aaa', marginTop: 2 },
+  mealName: { fontSize: 15, fontWeight: '600', color: COLORS.text },
+  mealTime: { fontSize: 11, color: COLORS.textLight, marginTop: 2 },
   deleteBtn: { padding: 4 },
   deleteIcon: { fontSize: 16 },
   mealMacros: { flexDirection: 'row', gap: 12 },
-  mealCal: { fontSize: 14, fontWeight: '700', color: '#4CAF50' },
+  mealCal: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
   mealMacro: { fontSize: 13, color: '#666' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   modalBox: {
-    backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    backgroundColor: COLORS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24,
     padding: 24, gap: 12,
   },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
-  fieldLabel: { fontSize: 13, color: '#888' },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: COLORS.text },
+  fieldLabel: { fontSize: 13, color: COLORS.textGray },
   input: {
-    borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
+    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
     padding: 14, fontSize: 16, backgroundColor: '#f9f9f9',
   },
   portionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   portionInput: {
-    flex: 1, borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
+    flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
     padding: 14, fontSize: 16, fontWeight: '600', backgroundColor: '#f9f9f9',
   },
-  portionUnit: { fontSize: 16, color: '#888' },
+  portionUnit: { fontSize: 16, color: COLORS.textGray },
   macrosPreview: {
     flexDirection: 'row', justifyContent: 'space-between',
     backgroundColor: '#f9f9f9', borderRadius: 12, padding: 16,
   },
   macroItem: { alignItems: 'center' },
-  macroValue: { fontSize: 16, fontWeight: 'bold', color: '#4CAF50' },
-  macroLabel: { fontSize: 11, color: '#888', marginTop: 2 },
+  macroValue: { fontSize: 16, fontWeight: 'bold', color: COLORS.primary },
+  macroLabel: { fontSize: 11, color: COLORS.textGray, marginTop: 2 },
   modalBtns: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  modalCancel: { flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: '#f5f5f5' },
-  modalCancelText: { fontSize: 15, color: '#888', fontWeight: '600' },
-  modalConfirm: { flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: '#4CAF50' },
-  modalConfirmText: { fontSize: 15, color: '#fff', fontWeight: '600' },
+  modalCancel: { flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: COLORS.bg },
+  modalCancelText: { fontSize: 15, color: COLORS.textGray, fontWeight: '600' },
+  modalConfirm: { flex: 1, padding: 14, borderRadius: 12, alignItems: 'center', backgroundColor: COLORS.primary },
+  modalConfirmText: { fontSize: 15, color: COLORS.white, fontWeight: '600' },
 });

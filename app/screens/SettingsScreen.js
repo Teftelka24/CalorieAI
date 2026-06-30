@@ -1,24 +1,20 @@
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { getApiKey, saveApiKey, getActivity, saveActivity } from '../utils/storage';
-
-const ACTIVITY_LEVELS = [
-  { key: 'rest', label: '🛋 Отдых', desc: 'Дома, без нагрузок', calories: 2100 },
-  { key: 'normal', label: '🚶 Обычный день', desc: 'Работа, прогулки', calories: 2400 },
-  { key: 'light', label: '🏃 Лёгкая тренировка', desc: 'Пробежка, зал', calories: 2700 },
-  { key: 'intense', label: '💪 Интенсивная', desc: 'Серьёзная нагрузка', calories: 3100 },
-];
+import { getApiKey, saveApiKey, getActivity, saveActivity, getUserProfile } from '../utils/storage';
+import { COLORS, ACTIVITY_LEVELS } from '../utils/constants';
 
 export default function SettingsScreen() {
   const [apiKey, setApiKey] = useState('');
   const [saved, setSaved] = useState(false);
   const [activity, setActivity] = useState('normal');
+  const [profile, setProfile] = useState(null);
 
   useFocusEffect(
     useCallback(() => {
       getApiKey().then(key => { if (key) setApiKey(key); });
       getActivity().then(a => setActivity(a.level));
+      getUserProfile().then(p => setProfile(p));
     }, [])
   );
 
@@ -74,46 +70,44 @@ export default function SettingsScreen() {
         </TouchableOpacity>
       ))}
 
-      <View style={styles.infoBox}>
-        <Text style={styles.infoTitle}>Твои цели (базовые)</Text>
-        <Text style={styles.infoText}>💪 Белок: 148-160г/день</Text>
-        <Text style={styles.infoText}>🥑 Жиры: 60-70г/день</Text>
-        <Text style={styles.infoText}>🍚 Углеводы: 200-230г/день</Text>
-      </View>
+      {profile && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoTitle}>Твои цели, {profile.name}</Text>
+          <Text style={styles.infoText}>🔥 Калории: {profile.goals.calories} ккал/день</Text>
+          <Text style={styles.infoText}>💪 Белок: {profile.goals.protein_g}г/день</Text>
+          <Text style={styles.infoText}>🥑 Жиры: {profile.goals.fat_g}г/день</Text>
+          <Text style={styles.infoText}>🍚 Углеводы: {profile.goals.carbs_g}г/день</Text>
+          <Text style={styles.infoText}>⚖️ Вес: {profile.weight}кг · Рост: {profile.height}см · {profile.age} лет</Text>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
+  container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 24, paddingTop: 60, gap: 12 },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#1a1a1a', marginBottom: 8 },
-  sectionTitle: { fontSize: 16, fontWeight: '600', color: '#1a1a1a', marginTop: 8 },
-  sectionHint: { fontSize: 13, color: '#888', marginTop: -8 },
+  title: { fontSize: 28, fontWeight: 'bold', color: COLORS.text, marginBottom: 8 },
+  sectionTitle: { fontSize: 16, fontWeight: '600', color: COLORS.text, marginTop: 8 },
+  sectionHint: { fontSize: 13, color: COLORS.textGray, marginTop: -8 },
   input: {
-    borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
-    padding: 14, fontSize: 16, backgroundColor: '#fff',
+    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
+    padding: 14, fontSize: 16, backgroundColor: COLORS.white,
   },
-  button: {
-    backgroundColor: '#4CAF50', borderRadius: 12,
-    padding: 16, alignItems: 'center',
-  },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  button: { backgroundColor: COLORS.primary, borderRadius: 12, padding: 16, alignItems: 'center' },
+  buttonText: { color: COLORS.white, fontSize: 16, fontWeight: '600' },
   activityCard: {
-    backgroundColor: '#fff', borderRadius: 12, padding: 16,
+    backgroundColor: COLORS.white, borderRadius: 12, padding: 16,
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     borderWidth: 2, borderColor: 'transparent',
   },
-  activityCardActive: { borderColor: '#4CAF50', backgroundColor: '#f0f9f0' },
+  activityCardActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
   activityLeft: { gap: 2 },
-  activityLabel: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
-  activityDesc: { fontSize: 12, color: '#888' },
-  activityCal: { fontSize: 14, fontWeight: '700', color: '#aaa' },
-  activityCalActive: { color: '#4CAF50' },
-  infoBox: {
-    backgroundColor: '#f0f9f0', borderRadius: 12,
-    padding: 16, gap: 8, marginTop: 8,
-  },
-  infoTitle: { fontSize: 16, fontWeight: '600', color: '#1a1a1a', marginBottom: 4 },
+  activityLabel: { fontSize: 15, fontWeight: '600', color: COLORS.text },
+  activityDesc: { fontSize: 12, color: COLORS.textGray },
+  activityCal: { fontSize: 14, fontWeight: '700', color: COLORS.textLight },
+  activityCalActive: { color: COLORS.primary },
+  infoBox: { backgroundColor: COLORS.primaryLight, borderRadius: 12, padding: 16, gap: 8, marginTop: 8 },
+  infoTitle: { fontSize: 16, fontWeight: '600', color: COLORS.text, marginBottom: 4 },
   infoText: { fontSize: 14, color: '#444' },
 });

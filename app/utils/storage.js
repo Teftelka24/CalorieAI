@@ -1,40 +1,42 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getDayKey } from './helpers';
+import { sumMacros } from './helpers';
 
-const TODAY_KEY = () => {
-  const d = new Date();
-  return `meals_${d.getFullYear()}_${d.getMonth()}_${d.getDate()}`;
-};
+const DAY_STATUS_KEY = () => `day_status_${getDayKey().replace('meals_', '')}`;
 
-const DAY_STATUS_KEY = () => {
-  const d = new Date();
-  return `day_status_${d.getFullYear()}_${d.getMonth()}_${d.getDate()}`;
-};
+// ===== Приёмы пищи =====
 
 export async function saveMeal(meal) {
-  const key = TODAY_KEY();
+  const key = getDayKey();
   const existing = await getMeals();
   const updated = [...existing, { ...meal, time: new Date().toISOString() }];
   await AsyncStorage.setItem(key, JSON.stringify(updated));
 }
 
-export async function getMeals(date) {
-  const key = date || TODAY_KEY();
+export async function getMeals(dayKey) {
+  const key = dayKey || getDayKey();
   const data = await AsyncStorage.getItem(key);
   return data ? JSON.parse(data) : [];
 }
 
+export async function updateMeal(dayKey, mealIndex, updatedMeal) {
+  const meals = await getMeals(dayKey);
+  meals[mealIndex] = { ...meals[mealIndex], ...updatedMeal };
+  await AsyncStorage.setItem(dayKey, JSON.stringify(meals));
+}
+
+export async function deleteMeal(dayKey, mealIndex) {
+  const meals = await getMeals(dayKey);
+  meals.splice(mealIndex, 1);
+  await AsyncStorage.setItem(dayKey, JSON.stringify(meals));
+}
+
 export async function getDayStats() {
   const meals = await getMeals();
-  return meals.reduce(
-    (acc, meal) => ({
-      calories: acc.calories + (meal.calories || 0),
-      protein_g: acc.protein_g + (meal.protein_g || 0),
-      fat_g: acc.fat_g + (meal.fat_g || 0),
-      carbs_g: acc.carbs_g + (meal.carbs_g || 0),
-    }),
-    { calories: 0, protein_g: 0, fat_g: 0, carbs_g: 0 }
-  );
+  return sumMacros(meals);
 }
+
+// ===== API-ключ =====
 
 export async function getApiKey() {
   return await AsyncStorage.getItem('api_key');
@@ -43,6 +45,8 @@ export async function getApiKey() {
 export async function saveApiKey(key) {
   await AsyncStorage.setItem('api_key', key);
 }
+
+// ===== Активность на сегодня =====
 
 export async function getActivity() {
   const data = await AsyncStorage.getItem('activity_today');
@@ -53,21 +57,22 @@ export async function saveActivity(activity) {
   await AsyncStorage.setItem('activity_today', JSON.stringify(activity));
 }
 
+// ===== Статус завершения дня =====
+
 export async function isDayFinished() {
-  const key = DAY_STATUS_KEY();
-  const data = await AsyncStorage.getItem(key);
+  const data = await AsyncStorage.getItem(DAY_STATUS_KEY());
   return data === 'finished';
 }
 
 export async function finishDay() {
-  const key = DAY_STATUS_KEY();
-  await AsyncStorage.setItem(key, 'finished');
+  await AsyncStorage.setItem(DAY_STATUS_KEY(), 'finished');
 }
 
 export async function unfinishDay() {
-  const key = DAY_STATUS_KEY();
-  await AsyncStorage.removeItem(key);
+  await AsyncStorage.removeItem(DAY_STATUS_KEY());
 }
+
+// ===== Профиль пользователя =====
 
 export async function getUserProfile() {
   const data = await AsyncStorage.getItem('user_profile');
@@ -85,10 +90,4 @@ export async function isOnboardingDone() {
 
 export async function completeOnboarding() {
   await AsyncStorage.setItem('onboarding_done', 'true');
-}
-
-export async function updateMeal(dayKey, mealIndex, updatedMeal) {
-  const meals = await getMeals(dayKey);
-  meals[mealIndex] = { ...meals[mealIndex], ...updatedMeal };
-  await AsyncStorage.setItem(dayKey, JSON.stringify(meals));
 }

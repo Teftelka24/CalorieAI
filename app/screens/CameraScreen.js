@@ -6,12 +6,8 @@ import { useState, useEffect } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeFood, getFoodVariants, analyzeCustomFood } from '../utils/api';
 import { getApiKey, saveMeal } from '../utils/storage';
-
-const CONFIDENCE_CONFIG = {
-  high: { label: '✅ Высокая уверенность', color: '#4CAF50', bg: '#f0f9f0' },
-  medium: { label: '⚠️ Средняя уверенность', color: '#FF9800', bg: '#fff8f0' },
-  low: { label: '❌ Низкая уверенность', color: '#f44336', bg: '#fff0f0' },
-};
+import { COLORS, CONFIDENCE_CONFIG } from '../utils/constants';
+import { recalcByPortion, variantToPortion } from '../utils/helpers';
 
 export default function CameraScreen() {
   const [image, setImage] = useState(null);
@@ -28,6 +24,7 @@ export default function CameraScreen() {
   const [editedPortion, setEditedPortion] = useState('');
   const [customVariant, setCustomVariant] = useState(false);
 
+  // Запрос вариантов блюда после успешного анализа
   useEffect(() => {
     if (result && original && result.name && !variantsLoaded && !loadingVariants) {
       setVariantsLoaded(true);
@@ -36,6 +33,17 @@ export default function CameraScreen() {
       });
     }
   }, [result]);
+
+  const resetState = () => {
+    setImage(null);
+    setResult(null);
+    setOriginal(null);
+    setVariants([]);
+    setVariantsLoaded(false);
+    setSelectedVariant(null);
+    setCustomVariant(false);
+    setShowAmino(false);
+  };
 
   const pickImage = async (fromCamera) => {
     const { status } = fromCamera
@@ -53,14 +61,8 @@ export default function CameraScreen() {
 
     if (!pickerResult.canceled) {
       const img = pickerResult.assets[0];
+      resetState();
       setImage(img);
-      setResult(null);
-      setOriginal(null);
-      setVariants([]);
-      setVariantsLoaded(false);
-      setSelectedVariant(null);
-      setCustomVariant(false);
-      setShowAmino(false);
       analyze(img);
     }
   };
@@ -95,46 +97,25 @@ export default function CameraScreen() {
     }
   };
 
+  // Выбор готового варианта блюда (данные на 100г → пересчёт под порцию)
   const selectVariant = (variant) => {
     setSelectedVariant(variant.name);
     setCustomVariant(false);
-    const ratio = original.portion_g / 100;
-    const updated = {
-      ...result,
-      name: variant.name,
-      portion_g: original.portion_g,
-      calories: Math.round(variant.calories * ratio),
-      protein_g: Math.round(variant.protein_g * ratio * 10) / 10,
-      fat_g: Math.round(variant.fat_g * ratio * 10) / 10,
-      carbs_g: Math.round(variant.carbs_g * ratio * 10) / 10,
-      amino_acids: Object.fromEntries(
-        Object.entries(variant.amino_acids || {}).map(([k, v]) => [k, Math.round(v * ratio * 10) / 10])
-      ),
-      confidence: original.confidence,
-    };
+    const updated = variantToPortion(variant, original.portion_g, original.confidence);
     setResult(updated);
     setEditedName(variant.name);
     setEditedPortion(String(original.portion_g));
   };
 
+  // Изменение граммовки → пропорциональный пересчёт
   const handlePortionChange = (val) => {
     setEditedPortion(val);
     const newPortion = parseFloat(val);
     if (!newPortion || !original) return;
-    const ratio = newPortion / original.portion_g;
-    setResult(prev => ({
-      ...prev,
-      portion_g: newPortion,
-      calories: Math.round(original.calories * ratio),
-      protein_g: Math.round(original.protein_g * ratio * 10) / 10,
-      fat_g: Math.round(original.fat_g * ratio * 10) / 10,
-      carbs_g: Math.round(original.carbs_g * ratio * 10) / 10,
-      amino_acids: Object.fromEntries(
-        Object.entries(original.amino_acids || {}).map(([k, v]) => [k, Math.round(v * ratio * 10) / 10])
-      ),
-    }));
+    setResult(recalcByPortion(original, newPortion));
   };
 
+  // Пересчёт КБЖУ под своё название блюда (новый запрос к Claude)
   const recalculateCustom = async () => {
     const apiKey = await getApiKey();
     if (!apiKey || !editedName.trim()) return;
@@ -159,12 +140,7 @@ export default function CameraScreen() {
     };
     await saveMeal(finalResult);
     Alert.alert('✅ Сохранено', `${finalResult.name} добавлен в историю`);
-    setImage(null);
-    setResult(null);
-    setVariants([]);
-    setVariantsLoaded(false);
-    setOriginal(null);
-    setCustomVariant(false);
+    resetState();
   };
 
   const confidence = result ? CONFIDENCE_CONFIG[result.confidence] || CONFIDENCE_CONFIG.medium : null;
@@ -190,9 +166,7 @@ export default function CameraScreen() {
         {image && (
           <View>
             <Image source={{ uri: image.uri }} style={styles.preview} />
-            <TouchableOpacity style={styles.retakeBtn} onPress={() => {
-              setImage(null); setResult(null); setVariants([]); setVariantsLoaded(false); setOriginal(null);
-            }}>
+            <TouchableOpacity style={styles.retakeBtn} onPress={resetState}>
               <Text style={styles.retakeText}>🔄 Переснять</Text>
             </TouchableOpacity>
           </View>
@@ -200,7 +174,7 @@ export default function CameraScreen() {
 
         {loading && (
           <View style={styles.loadingBox}>
-            <ActivityIndicator size="large" color="#4CAF50" />
+            <ActivityIndicator size="large" color={COLORS.primary} />
             <Text style={styles.loadingText}>Анализирую блюдо...</Text>
           </View>
         )}
@@ -224,7 +198,7 @@ export default function CameraScreen() {
 
             {loadingVariants && (
               <View style={styles.variantsLoading}>
-                <ActivityIndicator size="small" color="#4CAF50" />
+                <ActivityIndicator size="small" color={COLORS.primary} />
                 <Text style={styles.variantsLoadingText}>Подбираю варианты...</Text>
               </View>
             )}
@@ -282,10 +256,10 @@ export default function CameraScreen() {
 
             <View style={styles.macros}>
               {[
-                { label: 'ккал', value: result.calories, color: '#4CAF50' },
-                { label: 'белок', value: `${result.protein_g}г`, color: '#2196F3' },
-                { label: 'жиры', value: `${result.fat_g}г`, color: '#FF9800' },
-                { label: 'углеводы', value: `${result.carbs_g}г`, color: '#9C27B0' },
+                { label: 'ккал', value: result.calories, color: COLORS.primary },
+                { label: 'белок', value: `${result.protein_g}г`, color: COLORS.protein },
+                { label: 'жиры', value: `${result.fat_g}г`, color: COLORS.fat },
+                { label: 'углеводы', value: `${result.carbs_g}г`, color: COLORS.carbs },
               ].map(({ label, value, color }) => (
                 <View key={label} style={styles.macroItem}>
                   <Text style={[styles.macroValue, { color }]}>{value}</Text>
@@ -322,75 +296,67 @@ export default function CameraScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+  container: { flex: 1, backgroundColor: COLORS.white },
   content: { padding: 24, paddingTop: 60, gap: 16 },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#1a1a1a' },
+  title: { fontSize: 28, fontWeight: 'bold', color: COLORS.text },
   buttons: { flexDirection: 'row', gap: 12 },
   btn: {
-    flex: 1, backgroundColor: '#f0f9f0', borderRadius: 16,
-    padding: 20, alignItems: 'center', borderWidth: 1, borderColor: '#4CAF50',
+    flex: 1, backgroundColor: COLORS.primaryLight, borderRadius: 16,
+    padding: 20, alignItems: 'center', borderWidth: 1, borderColor: COLORS.primary,
   },
   btnIcon: { fontSize: 32, marginBottom: 8 },
-  btnText: { fontSize: 14, color: '#4CAF50', fontWeight: '600' },
+  btnText: { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
   preview: { width: '100%', height: 220, borderRadius: 16 },
   retakeBtn: { alignItems: 'center', padding: 10 },
-  retakeText: { color: '#888', fontSize: 14 },
+  retakeText: { color: COLORS.textGray, fontSize: 14 },
   loadingBox: { alignItems: 'center', padding: 32, gap: 12 },
-  loadingText: { color: '#888', fontSize: 16 },
+  loadingText: { color: COLORS.textGray, fontSize: 16 },
   resultBox: { gap: 12 },
   confidenceBadge: { borderRadius: 10, padding: 10, alignItems: 'center' },
   confidenceText: { fontSize: 13, fontWeight: '600' },
-  fieldLabel: { fontSize: 13, color: '#888' },
+  fieldLabel: { fontSize: 13, color: COLORS.textGray },
   nameInput: {
-    borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
+    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
     padding: 14, fontSize: 16, backgroundColor: '#f9f9f9',
   },
-  inputWarning: { borderColor: '#f44336' },
+  inputWarning: { borderColor: COLORS.danger },
   variantsLoading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  variantsLoadingText: { color: '#888', fontSize: 13 },
+  variantsLoadingText: { color: COLORS.textGray, fontSize: 13 },
   variantsBox: { gap: 8 },
-  variantsTitle: { fontSize: 13, color: '#888' },
-  variantsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
+  variantsTitle: { fontSize: 13, color: COLORS.textGray },
+  variantsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   variantChip: {
     paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20,
-    backgroundColor: '#f5f5f5', borderWidth: 1.5, borderColor: '#eee',
+    backgroundColor: COLORS.bg, borderWidth: 1.5, borderColor: COLORS.borderLight,
   },
-  variantChipActive: { backgroundColor: '#f0f9f0', borderColor: '#4CAF50' },
+  variantChipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary },
   variantChipText: { fontSize: 13, color: '#666', fontWeight: '500' },
-  variantChipTextActive: { color: '#4CAF50' },
-  recalcBtn: {
-    backgroundColor: '#2196F3', borderRadius: 12,
-    padding: 12, alignItems: 'center',
-  },
-  recalcBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  variantChipTextActive: { color: COLORS.primary },
+  recalcBtn: { backgroundColor: COLORS.protein, borderRadius: 12, padding: 12, alignItems: 'center' },
+  recalcBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '600' },
   portionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   portionInput: {
-    flex: 1, borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
+    flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
     padding: 14, fontSize: 18, fontWeight: '600', backgroundColor: '#f9f9f9',
   },
-  portionUnit: { fontSize: 18, color: '#888' },
-  portionHint: { fontSize: 12, color: '#aaa' },
+  portionUnit: { fontSize: 18, color: COLORS.textGray },
+  portionHint: { fontSize: 12, color: COLORS.textLight },
   macros: {
     flexDirection: 'row', justifyContent: 'space-between',
     backgroundColor: '#f9f9f9', borderRadius: 12, padding: 16,
   },
   macroItem: { alignItems: 'center' },
   macroValue: { fontSize: 18, fontWeight: 'bold' },
-  macroLabel: { fontSize: 11, color: '#888', marginTop: 2 },
+  macroLabel: { fontSize: 11, color: COLORS.textGray, marginTop: 2 },
   aminoToggle: { alignItems: 'center', padding: 8 },
-  aminoToggleText: { color: '#4CAF50', fontSize: 13, fontWeight: '500' },
+  aminoToggleText: { color: COLORS.primary, fontSize: 13, fontWeight: '500' },
   aminoBox: { backgroundColor: '#f9f9f9', borderRadius: 12, padding: 12, gap: 2 },
   aminoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
   aminoName: { fontSize: 13, color: '#444', textTransform: 'capitalize' },
   aminoVal: { fontSize: 13, fontWeight: '500' },
   saveBtn: {
-    backgroundColor: '#4CAF50', borderRadius: 12,
+    backgroundColor: COLORS.primary, borderRadius: 12,
     padding: 16, alignItems: 'center', marginTop: 8,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  saveBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '600' },
 });

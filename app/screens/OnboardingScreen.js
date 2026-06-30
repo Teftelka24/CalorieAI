@@ -1,23 +1,10 @@
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useState } from 'react';
 import { saveUserProfile, completeOnboarding } from '../utils/storage';
+import { COLORS, GOALS, ONBOARDING_ACTIVITY } from '../utils/constants';
 
-const GOALS = [
-  { key: 'recomp', label: '⚖️ Рекомпозиция', desc: 'Убрать жир и набрать мышцы' },
-  { key: 'loss', label: '📉 Похудение', desc: 'Снизить вес' },
-  { key: 'gain', label: '📈 Набор массы', desc: 'Набрать мышечную массу' },
-  { key: 'maintain', label: '🎯 Поддержание', desc: 'Сохранить текущую форму' },
-];
-
-const ACTIVITY_LEVELS = [
-  { key: 'sedentary', label: '🛋 Малоподвижный', desc: 'Сидячая работа, редкие прогулки', multiplier: 1.2 },
-  { key: 'light', label: '🚶 Лёгкая активность', desc: 'Прогулки, лёгкие тренировки 1-3 раза', multiplier: 1.375 },
-  { key: 'moderate', label: '🏃 Умеренная', desc: 'Тренировки 3-5 раз в неделю', multiplier: 1.55 },
-  { key: 'active', label: '💪 Высокая', desc: 'Интенсивные тренировки 6-7 раз', multiplier: 1.725 },
-];
-
+// Расчёт целей по формуле Миффлина-Сан Жеора
 function calculateGoals(weight, height, age, gender, goal, activityMultiplier) {
-  // Формула Миффлина-Сан Жеора
   const bmr = gender === 'male'
     ? 10 * weight + 6.25 * height - 5 * age + 5
     : 10 * weight + 6.25 * height - 5 * age - 161;
@@ -50,28 +37,21 @@ export default function OnboardingScreen({ onDone }) {
   const [goal, setGoal] = useState('recomp');
   const [activity, setActivity] = useState('moderate');
 
-  const steps = ['Привет!', 'О тебе', 'Параметры', 'Цель', 'Активность'];
+  const TOTAL_STEPS = 5;
 
   const handleFinish = async () => {
-    const selectedActivity = ACTIVITY_LEVELS.find(a => a.key === activity);
+    const selectedActivity = ONBOARDING_ACTIVITY.find(a => a.key === activity);
     const goals = calculateGoals(
-      parseFloat(weight),
-      parseFloat(height),
-      parseInt(age),
-      gender,
-      goal,
-      selectedActivity.multiplier
+      parseFloat(weight), parseFloat(height), parseInt(age),
+      gender, goal, selectedActivity.multiplier
     );
 
     await saveUserProfile({
-      name,
-      gender,
+      name, gender,
       age: parseInt(age),
       weight: parseFloat(weight),
       height: parseFloat(height),
-      goal,
-      activity,
-      goals,
+      goal, activity, goals,
     });
     await completeOnboarding();
     onDone();
@@ -87,14 +67,12 @@ export default function OnboardingScreen({ onDone }) {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
 
-        {/* Прогресс */}
         <View style={styles.progressRow}>
-          {steps.map((_, i) => (
+          {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
             <View key={i} style={[styles.progressDot, i <= step && styles.progressDotActive]} />
           ))}
         </View>
 
-        {/* Шаг 0 — Имя */}
         {step === 0 && (
           <View style={styles.stepBox}>
             <Text style={styles.emoji}>👋</Text>
@@ -110,7 +88,6 @@ export default function OnboardingScreen({ onDone }) {
           </View>
         )}
 
-        {/* Шаг 1 — Пол */}
         {step === 1 && (
           <View style={styles.stepBox}>
             <Text style={styles.emoji}>⚧</Text>
@@ -135,40 +112,20 @@ export default function OnboardingScreen({ onDone }) {
           </View>
         )}
 
-        {/* Шаг 2 — Параметры */}
         {step === 2 && (
           <View style={styles.stepBox}>
             <Text style={styles.emoji}>📏</Text>
             <Text style={styles.stepTitle}>Твои параметры</Text>
             <Text style={styles.stepDesc}>Нужны для точного расчёта нормы калорий</Text>
             <Text style={styles.inputLabel}>Возраст</Text>
-            <TextInput
-              style={styles.input}
-              value={age}
-              onChangeText={setAge}
-              placeholder="25"
-              keyboardType="numeric"
-            />
+            <TextInput style={styles.input} value={age} onChangeText={setAge} placeholder="25" keyboardType="numeric" />
             <Text style={styles.inputLabel}>Вес (кг)</Text>
-            <TextInput
-              style={styles.input}
-              value={weight}
-              onChangeText={setWeight}
-              placeholder="74"
-              keyboardType="numeric"
-            />
+            <TextInput style={styles.input} value={weight} onChangeText={setWeight} placeholder="74" keyboardType="numeric" />
             <Text style={styles.inputLabel}>Рост (см)</Text>
-            <TextInput
-              style={styles.input}
-              value={height}
-              onChangeText={setHeight}
-              placeholder="176"
-              keyboardType="numeric"
-            />
+            <TextInput style={styles.input} value={height} onChangeText={setHeight} placeholder="176" keyboardType="numeric" />
           </View>
         )}
 
-        {/* Шаг 3 — Цель */}
         {step === 3 && (
           <View style={styles.stepBox}>
             <Text style={styles.emoji}>🎯</Text>
@@ -186,13 +143,12 @@ export default function OnboardingScreen({ onDone }) {
           </View>
         )}
 
-        {/* Шаг 4 — Активность */}
         {step === 4 && (
           <View style={styles.stepBox}>
             <Text style={styles.emoji}>🏃</Text>
             <Text style={styles.stepTitle}>Уровень активности</Text>
             <Text style={styles.stepDesc}>В среднем за неделю</Text>
-            {ACTIVITY_LEVELS.map(a => (
+            {ONBOARDING_ACTIVITY.map(a => (
               <TouchableOpacity
                 key={a.key}
                 style={[styles.optionCard, activity === a.key && styles.optionCardActive]}
@@ -205,7 +161,6 @@ export default function OnboardingScreen({ onDone }) {
           </View>
         )}
 
-        {/* Кнопки навигации */}
         <View style={styles.navRow}>
           {step > 0 && (
             <TouchableOpacity style={styles.backBtn} onPress={() => setStep(s => s - 1)}>
@@ -214,12 +169,10 @@ export default function OnboardingScreen({ onDone }) {
           )}
           <TouchableOpacity
             style={[styles.nextBtn, !canNext() && styles.nextBtnDisabled, step === 0 && { flex: 1 }]}
-            onPress={() => step < 4 ? setStep(s => s + 1) : handleFinish()}
+            onPress={() => step < TOTAL_STEPS - 1 ? setStep(s => s + 1) : handleFinish()}
             disabled={!canNext()}
           >
-            <Text style={styles.nextBtnText}>
-              {step === 4 ? '🚀 Начать!' : 'Далее →'}
-            </Text>
+            <Text style={styles.nextBtnText}>{step === TOTAL_STEPS - 1 ? '🚀 Начать!' : 'Далее →'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -229,45 +182,42 @@ export default function OnboardingScreen({ onDone }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+  container: { flex: 1, backgroundColor: COLORS.white },
   content: { padding: 24, paddingTop: 60, gap: 24 },
   progressRow: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
-  progressDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#eee' },
-  progressDotActive: { backgroundColor: '#4CAF50', width: 24 },
+  progressDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.borderLight },
+  progressDotActive: { backgroundColor: COLORS.primary, width: 24 },
   stepBox: { gap: 12 },
   emoji: { fontSize: 48, textAlign: 'center' },
-  stepTitle: { fontSize: 24, fontWeight: 'bold', color: '#1a1a1a', textAlign: 'center' },
-  stepDesc: { fontSize: 14, color: '#888', textAlign: 'center' },
-  inputLabel: { fontSize: 14, color: '#888' },
+  stepTitle: { fontSize: 24, fontWeight: 'bold', color: COLORS.text, textAlign: 'center' },
+  stepDesc: { fontSize: 14, color: COLORS.textGray, textAlign: 'center' },
+  inputLabel: { fontSize: 14, color: COLORS.textGray },
   input: {
-    borderWidth: 1, borderColor: '#ddd', borderRadius: 12,
+    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
     padding: 14, fontSize: 16, backgroundColor: '#f9f9f9',
   },
   genderRow: { flexDirection: 'row', gap: 12 },
   genderBtn: {
     flex: 1, padding: 20, borderRadius: 16, alignItems: 'center',
-    borderWidth: 2, borderColor: '#eee', backgroundColor: '#f9f9f9', gap: 8,
+    borderWidth: 2, borderColor: COLORS.borderLight, backgroundColor: '#f9f9f9', gap: 8,
   },
-  genderBtnActive: { borderColor: '#4CAF50', backgroundColor: '#f0f9f0' },
+  genderBtnActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
   genderIcon: { fontSize: 32 },
-  genderLabel: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
+  genderLabel: { fontSize: 15, fontWeight: '600', color: COLORS.text },
   optionCard: {
     padding: 16, borderRadius: 12, borderWidth: 2,
-    borderColor: '#eee', backgroundColor: '#f9f9f9', gap: 4,
+    borderColor: COLORS.borderLight, backgroundColor: '#f9f9f9', gap: 4,
   },
-  optionCardActive: { borderColor: '#4CAF50', backgroundColor: '#f0f9f0' },
-  optionLabel: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
-  optionDesc: { fontSize: 13, color: '#888' },
+  optionCardActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
+  optionLabel: { fontSize: 15, fontWeight: '600', color: COLORS.text },
+  optionDesc: { fontSize: 13, color: COLORS.textGray },
   navRow: { flexDirection: 'row', gap: 12, marginTop: 8 },
   backBtn: {
     padding: 16, borderRadius: 12, alignItems: 'center',
-    backgroundColor: '#f5f5f5', paddingHorizontal: 20,
+    backgroundColor: COLORS.bg, paddingHorizontal: 20,
   },
-  backBtnText: { fontSize: 15, color: '#888', fontWeight: '600' },
-  nextBtn: {
-    flex: 1, backgroundColor: '#4CAF50', borderRadius: 12,
-    padding: 16, alignItems: 'center',
-  },
+  backBtnText: { fontSize: 15, color: COLORS.textGray, fontWeight: '600' },
+  nextBtn: { flex: 1, backgroundColor: COLORS.primary, borderRadius: 12, padding: 16, alignItems: 'center' },
   nextBtnDisabled: { backgroundColor: '#ccc' },
-  nextBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  nextBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '600' },
 });
