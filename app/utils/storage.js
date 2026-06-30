@@ -91,3 +91,47 @@ export async function isOnboardingDone() {
 export async function completeOnboarding() {
   await AsyncStorage.setItem('onboarding_done', 'true');
 }
+
+// ===== Личная база блюд =====
+
+export async function getFoodBase() {
+  const data = await AsyncStorage.getItem('food_base');
+  return data ? JSON.parse(data) : [];
+}
+
+export async function saveFoodToBase(meal) {
+  const base = await getFoodBase();
+  // Ищем дубль по названию (без учёта регистра)
+  const existingIndex = base.findIndex(
+    f => f.name.toLowerCase().trim() === meal.name.toLowerCase().trim()
+  );
+
+  const foodItem = {
+    name: meal.name,
+    portion_g: meal.portion_g,
+    calories: meal.calories,
+    protein_g: meal.protein_g,
+    fat_g: meal.fat_g,
+    carbs_g: meal.carbs_g,
+    amino_acids: meal.amino_acids,
+    confidence: meal.confidence,
+    usedCount: 1,
+    lastUsed: new Date().toISOString(),
+  };
+
+  if (existingIndex >= 0) {
+    // Обновляем существующее, увеличиваем счётчик использований
+    foodItem.usedCount = (base[existingIndex].usedCount || 1) + 1;
+    base[existingIndex] = foodItem;
+  } else {
+    base.push(foodItem);
+  }
+
+  await AsyncStorage.setItem('food_base', JSON.stringify(base));
+}
+
+export async function deleteFoodFromBase(name) {
+  const base = await getFoodBase();
+  const filtered = base.filter(f => f.name !== name);
+  await AsyncStorage.setItem('food_base', JSON.stringify(filtered));
+}

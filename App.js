@@ -10,6 +10,7 @@ import SettingsScreen from './app/screens/SettingsScreen';
 import OnboardingScreen from './app/screens/OnboardingScreen';
 import StatsScreen from './app/screens/StatsScreen';
 import { isOnboardingDone } from './app/utils/storage';
+import MyFoodsScreen from './app/screens/MyFoodsScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -57,6 +58,11 @@ export default function App() {
         <Stack.Screen
           name="Stats"
           component={StatsScreen}
+          options={{ presentation: 'card', animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="MyFoods"
+          component={MyFoodsScreen}
           options={{ presentation: 'card', animation: 'slide_from_right' }}
         />
       </Stack.Navigator>
