@@ -5,11 +5,11 @@ import {
 import { useState, useEffect } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeFood, getFoodVariants, analyzeCustomFood } from '../utils/api';
-import { getApiKey, saveMeal } from '../utils/storage';
+import { getApiKey, saveMeal, saveFoodToBase } from '../utils/storage';
 import { COLORS, CONFIDENCE_CONFIG } from '../utils/constants';
 import { recalcByPortion, variantToPortion } from '../utils/helpers';
 
-export default function CameraScreen() {
+export default function CameraScreen({ navigation }) {
   const [image, setImage] = useState(null);
   const [result, setResult] = useState(null);
   const [original, setOriginal] = useState(null);
@@ -24,7 +24,6 @@ export default function CameraScreen() {
   const [editedPortion, setEditedPortion] = useState('');
   const [customVariant, setCustomVariant] = useState(false);
 
-  // Запрос вариантов блюда после успешного анализа
   useEffect(() => {
     if (result && original && result.name && !variantsLoaded && !loadingVariants) {
       setVariantsLoaded(true);
@@ -97,7 +96,6 @@ export default function CameraScreen() {
     }
   };
 
-  // Выбор готового варианта блюда (данные на 100г → пересчёт под порцию)
   const selectVariant = (variant) => {
     setSelectedVariant(variant.name);
     setCustomVariant(false);
@@ -107,7 +105,6 @@ export default function CameraScreen() {
     setEditedPortion(String(original.portion_g));
   };
 
-  // Изменение граммовки → пропорциональный пересчёт
   const handlePortionChange = (val) => {
     setEditedPortion(val);
     const newPortion = parseFloat(val);
@@ -115,7 +112,6 @@ export default function CameraScreen() {
     setResult(recalcByPortion(original, newPortion));
   };
 
-  // Пересчёт КБЖУ под своё название блюда (новый запрос к Claude)
   const recalculateCustom = async () => {
     const apiKey = await getApiKey();
     if (!apiKey || !editedName.trim()) return;
@@ -139,6 +135,7 @@ export default function CameraScreen() {
       portion_g: parseFloat(editedPortion) || result.portion_g,
     };
     await saveMeal(finalResult);
+    await saveFoodToBase(finalResult);
     Alert.alert('✅ Сохранено', `${finalResult.name} добавлен в историю`);
     resetState();
   };
@@ -161,6 +158,16 @@ export default function CameraScreen() {
               <Text style={styles.btnText}>Галерея</Text>
             </TouchableOpacity>
           </View>
+        )}
+
+        {!image && (
+          <TouchableOpacity
+            style={styles.myFoodsBtn}
+            onPress={() => navigation.navigate('MyFoods')}
+          >
+            <Text style={styles.myFoodsBtnText}>📋 Мои блюда</Text>
+            <Text style={styles.myFoodsArrow}>→</Text>
+          </TouchableOpacity>
         )}
 
         {image && (
@@ -306,6 +313,13 @@ const styles = StyleSheet.create({
   },
   btnIcon: { fontSize: 32, marginBottom: 8 },
   btnText: { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
+  myFoodsBtn: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    backgroundColor: COLORS.white, borderRadius: 12, padding: 16,
+    borderWidth: 1, borderColor: COLORS.borderLight,
+  },
+  myFoodsBtnText: { fontSize: 15, fontWeight: '600', color: COLORS.text },
+  myFoodsArrow: { fontSize: 18, color: COLORS.primary },
   preview: { width: '100%', height: 220, borderRadius: 16 },
   retakeBtn: { alignItems: 'center', padding: 10 },
   retakeText: { color: COLORS.textGray, fontSize: 14 },
