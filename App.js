@@ -9,8 +9,8 @@ import HistoryScreen from './app/screens/HistoryScreen';
 import SettingsScreen from './app/screens/SettingsScreen';
 import OnboardingScreen from './app/screens/OnboardingScreen';
 import StatsScreen from './app/screens/StatsScreen';
-import { isOnboardingDone } from './app/utils/storage';
 import MyFoodsScreen from './app/screens/MyFoodsScreen';
+import { isOnboardingDone } from './app/utils/storage';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();

@@ -1,8 +1,8 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
 import { useState, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { BarChart } from 'react-native-chart-kit';
-import { getMeals, getUserProfile } from '../utils/storage';
+import { BarChart, LineChart } from 'react-native-chart-kit';
+import { getMeals, getUserProfile, getWeightLog } from '../utils/storage';
 import { COLORS } from '../utils/constants';
 import { getDayKey, getWeekdayLabel } from '../utils/helpers';
 
@@ -10,6 +10,7 @@ const screenWidth = Dimensions.get('window').width;
 
 export default function StatsScreen({ navigation }) {
   const [weekData, setWeekData] = useState([]);
+  const [weightData, setWeightData] = useState([]);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,6 +38,10 @@ export default function StatsScreen({ navigation }) {
       });
     }
     setWeekData(data);
+
+    const weightLog = await getWeightLog();
+    setWeightData(weightLog.slice(-7));
+
     setLoading(false);
   };
 
@@ -145,6 +150,26 @@ export default function StatsScreen({ navigation }) {
           yAxisSuffix="г"
         />
       </View>
+
+      {weightData.length > 1 && (
+        <View style={styles.chartCard}>
+          <Text style={styles.chartTitle}>Вес</Text>
+          <Text style={styles.chartSubtitle}>Последние записи</Text>
+          <LineChart
+            data={{
+              labels: weightData.map(w =>
+                new Date(w.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+              ),
+              datasets: [{ data: weightData.map(w => w.weight) }],
+            }}
+            width={screenWidth - 64}
+            height={200}
+            chartConfig={{ ...baseChartConfig, color: colorFn(COLORS.warning) }}
+            style={styles.chart}
+            bezier
+          />
+        </View>
+      )}
 
       {daysWithData.length === 0 && (
         <View style={styles.emptyBox}>

@@ -5,7 +5,7 @@ import {
 import { useState, useEffect } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeFood, getFoodVariants, analyzeCustomFood } from '../utils/api';
-import { getApiKey, saveMeal, saveFoodToBase } from '../utils/storage';
+import { getApiKey, saveMeal, addFavorite } from '../utils/storage';
 import { COLORS, CONFIDENCE_CONFIG } from '../utils/constants';
 import { recalcByPortion, variantToPortion } from '../utils/helpers';
 
@@ -24,6 +24,7 @@ export default function CameraScreen({ navigation }) {
   const [editedPortion, setEditedPortion] = useState('');
   const [customVariant, setCustomVariant] = useState(false);
 
+  // Запрос вариантов блюда после успешного анализа
   useEffect(() => {
     if (result && original && result.name && !variantsLoaded && !loadingVariants) {
       setVariantsLoaded(true);
@@ -96,6 +97,7 @@ export default function CameraScreen({ navigation }) {
     }
   };
 
+  // Выбор готового варианта блюда (данные на 100г → пересчёт под порцию)
   const selectVariant = (variant) => {
     setSelectedVariant(variant.name);
     setCustomVariant(false);
@@ -105,6 +107,7 @@ export default function CameraScreen({ navigation }) {
     setEditedPortion(String(original.portion_g));
   };
 
+  // Изменение граммовки → пропорциональный пересчёт
   const handlePortionChange = (val) => {
     setEditedPortion(val);
     const newPortion = parseFloat(val);
@@ -112,6 +115,7 @@ export default function CameraScreen({ navigation }) {
     setResult(recalcByPortion(original, newPortion));
   };
 
+  // Пересчёт КБЖУ под своё название блюда (новый запрос к Claude)
   const recalculateCustom = async () => {
     const apiKey = await getApiKey();
     if (!apiKey || !editedName.trim()) return;
@@ -135,9 +139,17 @@ export default function CameraScreen({ navigation }) {
       portion_g: parseFloat(editedPortion) || result.portion_g,
     };
     await saveMeal(finalResult);
-    await saveFoodToBase(finalResult);
     Alert.alert('✅ Сохранено', `${finalResult.name} добавлен в историю`);
     resetState();
+  };
+
+  const handleAddFavorite = async () => {
+    await addFavorite({
+      ...result,
+      name: editedName,
+      portion_g: parseFloat(editedPortion) || result.portion_g,
+    });
+    Alert.alert('⭐ Добавлено', `${editedName} сохранён в Мои продукты`);
   };
 
   const confidence = result ? CONFIDENCE_CONFIG[result.confidence] || CONFIDENCE_CONFIG.medium : null;
@@ -148,26 +160,21 @@ export default function CameraScreen({ navigation }) {
         <Text style={styles.title}>Добавить еду</Text>
 
         {!image && (
-          <View style={styles.buttons}>
-            <TouchableOpacity style={styles.btn} onPress={() => pickImage(true)}>
-              <Text style={styles.btnIcon}>📷</Text>
-              <Text style={styles.btnText}>Камера</Text>
+          <>
+            <View style={styles.buttons}>
+              <TouchableOpacity style={styles.btn} onPress={() => pickImage(true)}>
+                <Text style={styles.btnIcon}>📷</Text>
+                <Text style={styles.btnText}>Камера</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.btn} onPress={() => pickImage(false)}>
+                <Text style={styles.btnIcon}>🖼️</Text>
+                <Text style={styles.btnText}>Галерея</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={styles.favoritesBtn} onPress={() => navigation.navigate('MyFoods')}>
+              <Text style={styles.favoritesBtnText}>⭐ Мои продукты</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.btn} onPress={() => pickImage(false)}>
-              <Text style={styles.btnIcon}>🖼️</Text>
-              <Text style={styles.btnText}>Галерея</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {!image && (
-          <TouchableOpacity
-            style={styles.myFoodsBtn}
-            onPress={() => navigation.navigate('MyFoods')}
-          >
-            <Text style={styles.myFoodsBtnText}>📋 Мои блюда</Text>
-            <Text style={styles.myFoodsArrow}>→</Text>
-          </TouchableOpacity>
+          </>
         )}
 
         {image && (
@@ -292,6 +299,10 @@ export default function CameraScreen({ navigation }) {
               </View>
             )}
 
+            <TouchableOpacity style={styles.favoriteBtn} onPress={handleAddFavorite}>
+              <Text style={styles.favoriteBtnText}>⭐ Сохранить в избранное</Text>
+            </TouchableOpacity>
+
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
               <Text style={styles.saveBtnText}>💾 Сохранить в историю</Text>
             </TouchableOpacity>
@@ -313,13 +324,8 @@ const styles = StyleSheet.create({
   },
   btnIcon: { fontSize: 32, marginBottom: 8 },
   btnText: { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
-  myFoodsBtn: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    backgroundColor: COLORS.white, borderRadius: 12, padding: 16,
-    borderWidth: 1, borderColor: COLORS.borderLight,
-  },
-  myFoodsBtnText: { fontSize: 15, fontWeight: '600', color: COLORS.text },
-  myFoodsArrow: { fontSize: 18, color: COLORS.primary },
+  favoritesBtn: { alignItems: 'center', padding: 12 },
+  favoritesBtnText: { color: COLORS.primary, fontSize: 14, fontWeight: '600' },
   preview: { width: '100%', height: 220, borderRadius: 16 },
   retakeBtn: { alignItems: 'center', padding: 10 },
   retakeText: { color: COLORS.textGray, fontSize: 14 },
@@ -368,9 +374,14 @@ const styles = StyleSheet.create({
   aminoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
   aminoName: { fontSize: 13, color: '#444', textTransform: 'capitalize' },
   aminoVal: { fontSize: 13, fontWeight: '500' },
+  favoriteBtn: {
+    backgroundColor: COLORS.white, borderRadius: 12, padding: 14, alignItems: 'center',
+    borderWidth: 2, borderColor: COLORS.primary, marginTop: 8,
+  },
+  favoriteBtnText: { color: COLORS.primary, fontSize: 15, fontWeight: '600' },
   saveBtn: {
     backgroundColor: COLORS.primary, borderRadius: 12,
-    padding: 16, alignItems: 'center', marginTop: 8,
+    padding: 16, alignItems: 'center',
   },
   saveBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '600' },
 });
