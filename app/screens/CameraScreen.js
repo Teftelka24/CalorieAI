@@ -1,15 +1,28 @@
 import {
   View, Text, TouchableOpacity, Image, StyleSheet,
-  Alert, ActivityIndicator, ScrollView, TextInput, KeyboardAvoidingView, Platform
+  ActivityIndicator, ScrollView, TextInput, KeyboardAvoidingView, Platform
 } from 'react-native';
 import { useState, useEffect } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { analyzeFood, getFoodVariants, analyzeCustomFood } from '../utils/api';
 import { getApiKey, saveMeal, addFavorite } from '../utils/storage';
-import { COLORS, CONFIDENCE_CONFIG } from '../utils/constants';
 import { recalcByPortion, variantToPortion } from '../utils/helpers';
+import { AMINO_LABELS } from '../utils/constants';
+import { useTheme, SHADOW } from '../utils/theme';
+import { useToast } from '../utils/toast';
+
+const CONFIDENCE = {
+  high: { label: 'высокая', colorKey: 'primary' },
+  medium: { label: 'средняя', colorKey: 'fat' },
+  low: { label: 'низкая', colorKey: 'danger' },
+};
 
 export default function CameraScreen({ navigation }) {
+  const { colors } = useTheme();
+  const styles = getStyles(colors);
+  const showToast = useToast();
+
   const [image, setImage] = useState(null);
   const [result, setResult] = useState(null);
   const [original, setOriginal] = useState(null);
@@ -22,7 +35,9 @@ export default function CameraScreen({ navigation }) {
   const [showAmino, setShowAmino] = useState(false);
   const [editedName, setEditedName] = useState('');
   const [editedPortion, setEditedPortion] = useState('');
-  const [customVariant, setCustomVariant] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customText, setCustomText] = useState('');
+  const [customApplied, setCustomApplied] = useState(false);
 
   // Запрос вариантов блюда после успешного анализа
   useEffect(() => {
@@ -41,8 +56,10 @@ export default function CameraScreen({ navigation }) {
     setVariants([]);
     setVariantsLoaded(false);
     setSelectedVariant(null);
-    setCustomVariant(false);
     setShowAmino(false);
+    setCustomOpen(false);
+    setCustomText('');
+    setCustomApplied(false);
   };
 
   const pickImage = async (fromCamera) => {
@@ -51,7 +68,7 @@ export default function CameraScreen({ navigation }) {
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
     if (status !== 'granted') {
-      Alert.alert('Нет доступа', 'Разреши доступ к камере/галерее');
+      showToast('Разрешите доступ к камере/галерее');
       return;
     }
 
@@ -69,7 +86,7 @@ export default function CameraScreen({ navigation }) {
 
   const analyze = async (img) => {
     const apiKey = await getApiKey();
-    if (!apiKey) { Alert.alert('Нет ключа', 'Добавь API-ключ в Настройках'); return; }
+    if (!apiKey) { showToast('Добавьте API-ключ в Настройках'); setImage(null); return; }
 
     setLoading(true);
     try {
@@ -79,7 +96,8 @@ export default function CameraScreen({ navigation }) {
       setEditedName(data.name);
       setEditedPortion(String(data.portion_g));
     } catch (e) {
-      Alert.alert('Ошибка анализа', e.message);
+      showToast(`Ошибка анализа: ${e.message}`);
+      setImage(null);
     } finally {
       setLoading(false);
     }
@@ -97,14 +115,26 @@ export default function CameraScreen({ navigation }) {
     }
   };
 
-  // Выбор готового варианта блюда (данные на 100г → пересчёт под порцию)
+  // Выбор чипа-предположения (данные на 100г → пересчёт под порцию)
   const selectVariant = (variant) => {
     setSelectedVariant(variant.name);
-    setCustomVariant(false);
+    setCustomOpen(false);
+    setCustomApplied(false);
     const updated = variantToPortion(variant, original.portion_g, original.confidence);
     setResult(updated);
+    setOriginal(updated);
     setEditedName(variant.name);
     setEditedPortion(String(original.portion_g));
+  };
+
+  const applyCustomName = () => {
+    const t = customText.trim();
+    setCustomOpen(false);
+    if (t) {
+      setEditedName(t);
+      setSelectedVariant(null);
+      setCustomApplied(true);
+    }
   };
 
   // Изменение граммовки → пропорциональный пересчёт
@@ -113,6 +143,11 @@ export default function CameraScreen({ navigation }) {
     const newPortion = parseFloat(val);
     if (!newPortion || !original) return;
     setResult(recalcByPortion(original, newPortion));
+  };
+
+  const adjustPortion = (delta) => {
+    const next = Math.max(0, Math.round((parseFloat(editedPortion) || 0) + delta));
+    handlePortionChange(String(next));
   };
 
   // Пересчёт КБЖУ под своё название блюда (новый запрос к Claude)
@@ -125,8 +160,9 @@ export default function CameraScreen({ navigation }) {
       const data = await analyzeCustomFood(editedName, parseFloat(editedPortion) || 280, apiKey);
       setResult(data);
       setOriginal(data);
+      setCustomApplied(false);
     } catch (e) {
-      Alert.alert('Ошибка пересчёта', e.message);
+      showToast(`Ошибка пересчёта: ${e.message}`);
     } finally {
       setLoadingCustom(false);
     }
@@ -139,8 +175,9 @@ export default function CameraScreen({ navigation }) {
       portion_g: parseFloat(editedPortion) || result.portion_g,
     };
     await saveMeal(finalResult);
-    Alert.alert('✅ Сохранено', `${finalResult.name} добавлен в историю`);
+    showToast('Сохранено в историю');
     resetState();
+    navigation.navigate('Главная');
   };
 
   const handleAddFavorite = async () => {
@@ -149,162 +186,182 @@ export default function CameraScreen({ navigation }) {
       name: editedName,
       portion_g: parseFloat(editedPortion) || result.portion_g,
     });
-    Alert.alert('⭐ Добавлено', `${editedName} сохранён в Мои продукты`);
+    showToast('Добавлено в «Мои продукты»');
   };
 
-  const confidence = result ? CONFIDENCE_CONFIG[result.confidence] || CONFIDENCE_CONFIG.medium : null;
+  const conf = result ? (CONFIDENCE[result.confidence] || CONFIDENCE.medium) : null;
+  const confColor = conf ? colors[conf.colorKey] : colors.primary;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Добавить еду</Text>
 
         {!image && (
           <>
-            <View style={styles.buttons}>
-              <TouchableOpacity style={styles.btn} onPress={() => pickImage(true)}>
-                <Text style={styles.btnIcon}>📷</Text>
-                <Text style={styles.btnText}>Камера</Text>
+            <Text style={styles.title}>Добавить еду</Text>
+            <View style={styles.entryButtons}>
+              <TouchableOpacity style={styles.entryBtn} onPress={() => pickImage(true)}>
+                <Ionicons name="camera" size={32} color={colors.primary} />
+                <Text style={styles.entryBtnText}>Камера</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.btn} onPress={() => pickImage(false)}>
-                <Text style={styles.btnIcon}>🖼️</Text>
-                <Text style={styles.btnText}>Галерея</Text>
+              <TouchableOpacity style={styles.entryBtn} onPress={() => pickImage(false)}>
+                <Ionicons name="images" size={32} color={colors.primary} />
+                <Text style={styles.entryBtnText}>Галерея</Text>
               </TouchableOpacity>
             </View>
-            <TouchableOpacity style={styles.favoritesBtn} onPress={() => navigation.navigate('MyFoods')}>
-              <Text style={styles.favoritesBtnText}>⭐ Мои продукты</Text>
+            <TouchableOpacity style={styles.favLink} onPress={() => navigation.navigate('MyFoods')}>
+              <Ionicons name="star" size={16} color={colors.primary} />
+              <Text style={styles.favLinkText}>Мои продукты</Text>
             </TouchableOpacity>
           </>
         )}
 
-        {image && (
+        {image && loading && (
           <View>
-            <Image source={{ uri: image.uri }} style={styles.preview} />
-            <TouchableOpacity style={styles.retakeBtn} onPress={resetState}>
-              <Text style={styles.retakeText}>🔄 Переснять</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {loading && (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="large" color={COLORS.primary} />
-            <Text style={styles.loadingText}>Анализирую блюдо...</Text>
-          </View>
-        )}
-
-        {result && !loading && (
-          <View style={styles.resultBox}>
-
-            <View style={[styles.confidenceBadge, { backgroundColor: confidence.bg }]}>
-              <Text style={[styles.confidenceText, { color: confidence.color }]}>
-                {confidence.label}
-              </Text>
-            </View>
-
-            <Text style={styles.fieldLabel}>Название блюда</Text>
-            <TextInput
-              style={[styles.nameInput, result.confidence === 'low' && styles.inputWarning]}
-              value={editedName}
-              onChangeText={setEditedName}
-              placeholder="Название блюда"
-            />
-
-            {loadingVariants && (
-              <View style={styles.variantsLoading}>
-                <ActivityIndicator size="small" color={COLORS.primary} />
-                <Text style={styles.variantsLoadingText}>Подбираю варианты...</Text>
+            <View style={styles.analyzeWrap}>
+              <Image source={{ uri: image.uri }} style={styles.analyzePhoto} />
+              <View style={styles.analyzeDim}>
+                <ActivityIndicator size="large" color="#fff" />
               </View>
-            )}
+            </View>
+            <Text style={styles.analyzeText}>Анализируем блюдо...</Text>
+          </View>
+        )}
 
-            {variants.length > 0 && !loadingVariants && (
-              <View style={styles.variantsBox}>
-                <Text style={styles.variantsTitle}>Уточни блюдо:</Text>
-                <View style={styles.variantsRow}>
-                  {variants.map((v, i) => (
-                    <TouchableOpacity
-                      key={i}
-                      style={[styles.variantChip, selectedVariant === v.name && styles.variantChipActive]}
-                      onPress={() => selectVariant(v)}
-                    >
-                      <Text style={[styles.variantChipText, selectedVariant === v.name && styles.variantChipTextActive]}>
-                        {v.name}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                  <TouchableOpacity
-                    style={[styles.variantChip, customVariant && styles.variantChipActive]}
-                    onPress={() => { setCustomVariant(true); setSelectedVariant(null); }}
-                  >
-                    <Text style={[styles.variantChipText, customVariant && styles.variantChipTextActive]}>
-                      ✏️ Свой вариант
-                    </Text>
+        {image && result && !loading && (
+          <View style={{ gap: 14 }}>
+            <Image source={{ uri: image.uri }} style={styles.resultPhoto} />
+
+            <View style={styles.resultCard}>
+              <View style={styles.confRow}>
+                <View style={[styles.confDot, { backgroundColor: confColor }]} />
+                <Text style={[styles.confText, { color: confColor }]}>Уверенность: {conf.label}</Text>
+              </View>
+
+              <TextInput
+                style={styles.nameInput}
+                value={editedName}
+                onChangeText={(v) => { setEditedName(v); setSelectedVariant(null); }}
+                placeholder="Название блюда"
+                placeholderTextColor={colors.textLight}
+              />
+
+              {loadingVariants && (
+                <View style={styles.variantsLoading}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={styles.variantsLoadingText}>Подбираем варианты...</Text>
+                </View>
+              )}
+
+              {variants.length > 0 && !loadingVariants && (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.hintLabel}>Похоже на:</Text>
+                  <View style={styles.chipsRow}>
+                    {variants.map((v, i) => {
+                      const active = selectedVariant === v.name;
+                      return (
+                        <TouchableOpacity
+                          key={i}
+                          style={[styles.chip, active && styles.chipActive]}
+                          onPress={() => selectVariant(v)}
+                        >
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>{v.name}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                    {!customOpen ? (
+                      <TouchableOpacity style={styles.chipDashed} onPress={() => { setCustomOpen(true); setCustomText(''); }}>
+                        <Text style={styles.chipText}>Свой вариант</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <View style={styles.customRow}>
+                        <TextInput
+                          style={styles.customInput}
+                          value={customText}
+                          onChangeText={setCustomText}
+                          placeholder="Свой вариант названия"
+                          placeholderTextColor={colors.textLight}
+                          autoFocus
+                        />
+                        <TouchableOpacity style={styles.customOk} onPress={applyCustomName}>
+                          <Text style={styles.customOkText}>OK</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              )}
+
+              {customApplied && (
+                <TouchableOpacity style={styles.recalcBtn} onPress={recalculateCustom} disabled={loadingCustom}>
+                  <Text style={styles.recalcBtnText}>
+                    {loadingCustom ? 'Считаем КБЖУ...' : 'Пересчитать КБЖУ под новое название'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={styles.gramsRow}>
+                <Text style={styles.gramsLabel}>Граммовка</Text>
+                <View style={styles.stepper}>
+                  <TouchableOpacity style={styles.stepBtn} onPress={() => adjustPortion(-10)}>
+                    <Text style={styles.stepBtnText}>−</Text>
+                  </TouchableOpacity>
+                  <TextInput
+                    style={styles.gramsInput}
+                    value={editedPortion}
+                    onChangeText={handlePortionChange}
+                    keyboardType="numeric"
+                  />
+                  <Text style={styles.gramsUnit}>г</Text>
+                  <TouchableOpacity style={styles.stepBtn} onPress={() => adjustPortion(10)}>
+                    <Text style={styles.stepBtnText}>+</Text>
                   </TouchableOpacity>
                 </View>
               </View>
-            )}
 
-            {customVariant && (
-              <TouchableOpacity
-                style={styles.recalcBtn}
-                onPress={recalculateCustom}
-                disabled={loadingCustom}
-              >
-                <Text style={styles.recalcBtnText}>
-                  {loadingCustom ? '⏳ Считаю КБЖУ...' : '🔄 Пересчитать КБЖУ под новое название'}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            <Text style={styles.fieldLabel}>Граммовка</Text>
-            <View style={styles.portionRow}>
-              <TextInput
-                style={styles.portionInput}
-                value={editedPortion}
-                onChangeText={handlePortionChange}
-                keyboardType="numeric"
-              />
-              <Text style={styles.portionUnit}>г</Text>
-            </View>
-            <Text style={styles.portionHint}>Измени граммовку — калории пересчитаются автоматически</Text>
-
-            <View style={styles.macros}>
-              {[
-                { label: 'ккал', value: result.calories, color: COLORS.primary },
-                { label: 'белок', value: `${result.protein_g}г`, color: COLORS.protein },
-                { label: 'жиры', value: `${result.fat_g}г`, color: COLORS.fat },
-                { label: 'углеводы', value: `${result.carbs_g}г`, color: COLORS.carbs },
-              ].map(({ label, value, color }) => (
-                <View key={label} style={styles.macroItem}>
-                  <Text style={[styles.macroValue, { color }]}>{value}</Text>
-                  <Text style={styles.macroLabel}>{label}</Text>
-                </View>
-              ))}
-            </View>
-
-            <TouchableOpacity style={styles.aminoToggle} onPress={() => setShowAmino(v => !v)}>
-              <Text style={styles.aminoToggleText}>
-                {showAmino ? '▲ Скрыть аминокислоты' : '▼ Показать аминокислоты'}
-              </Text>
-            </TouchableOpacity>
-
-            {showAmino && (
-              <View style={styles.aminoBox}>
-                {Object.entries(result.amino_acids || {}).map(([key, val]) => (
-                  <View key={key} style={styles.aminoRow}>
-                    <Text style={styles.aminoName}>{key}</Text>
-                    <Text style={styles.aminoVal}>{val}г</Text>
+              <View style={styles.macroGrid}>
+                {[
+                  { label: 'ккал', value: result.calories, color: colors.primary },
+                  { label: 'белки', value: `${result.protein_g} г`, color: colors.protein },
+                  { label: 'жиры', value: `${result.fat_g} г`, color: colors.fat },
+                  { label: 'углеводы', value: `${result.carbs_g} г`, color: colors.carbs },
+                ].map(({ label, value, color }) => (
+                  <View key={label} style={styles.macroCell}>
+                    <Text style={[styles.macroCellValue, { color }]}>{value}</Text>
+                    <Text style={styles.macroCellLabel}>{label}</Text>
                   </View>
                 ))}
               </View>
-            )}
 
-            <TouchableOpacity style={styles.favoriteBtn} onPress={handleAddFavorite}>
-              <Text style={styles.favoriteBtnText}>⭐ Сохранить в избранное</Text>
-            </TouchableOpacity>
+              <TouchableOpacity style={styles.aminoToggle} onPress={() => setShowAmino(v => !v)}>
+                <Text style={styles.aminoToggleText}>Аминокислоты</Text>
+                <Ionicons name={showAmino ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textGray} />
+              </TouchableOpacity>
 
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-              <Text style={styles.saveBtnText}>💾 Сохранить в историю</Text>
+              {showAmino && (
+                <View style={styles.aminoBox}>
+                  {Object.entries(result.amino_acids || {}).map(([key, val]) => (
+                    <View key={key} style={styles.aminoRow}>
+                      <Text style={styles.aminoName}>{AMINO_LABELS[key] || key}</Text>
+                      <Text style={styles.aminoVal}>{val} г</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            <View style={styles.actionRow}>
+              <TouchableOpacity style={styles.favBtn} onPress={handleAddFavorite}>
+                <Ionicons name="star-outline" size={16} color={colors.primary} />
+                <Text style={styles.favBtnText}>В избранное</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
+                <Text style={styles.saveBtnText}>Сохранить</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity style={styles.retakeBtn} onPress={resetState}>
+              <Text style={styles.retakeText}>Переснять фото</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -313,75 +370,95 @@ export default function CameraScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white },
-  content: { padding: 24, paddingTop: 60, gap: 16 },
-  title: { fontSize: 28, fontWeight: 'bold', color: COLORS.text },
-  buttons: { flexDirection: 'row', gap: 12 },
-  btn: {
-    flex: 1, backgroundColor: COLORS.primaryLight, borderRadius: 16,
-    padding: 20, alignItems: 'center', borderWidth: 1, borderColor: COLORS.primary,
+const getStyles = (colors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: 20, paddingTop: 60, paddingBottom: 32 },
+  title: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: 18 },
+  entryButtons: { flexDirection: 'row', gap: 12 },
+  entryBtn: {
+    flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 30,
+    alignItems: 'center', gap: 10, ...SHADOW,
   },
-  btnIcon: { fontSize: 32, marginBottom: 8 },
-  btnText: { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
-  favoritesBtn: { alignItems: 'center', padding: 12 },
-  favoritesBtnText: { color: COLORS.primary, fontSize: 14, fontWeight: '600' },
-  preview: { width: '100%', height: 220, borderRadius: 16 },
-  retakeBtn: { alignItems: 'center', padding: 10 },
-  retakeText: { color: COLORS.textGray, fontSize: 14 },
-  loadingBox: { alignItems: 'center', padding: 32, gap: 12 },
-  loadingText: { color: COLORS.textGray, fontSize: 16 },
-  resultBox: { gap: 12 },
-  confidenceBadge: { borderRadius: 10, padding: 10, alignItems: 'center' },
-  confidenceText: { fontSize: 13, fontWeight: '600' },
-  fieldLabel: { fontSize: 13, color: COLORS.textGray },
+  entryBtnText: { fontSize: 14, color: colors.primary, fontWeight: '700' },
+  favLink: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, padding: 16 },
+  favLinkText: { color: colors.primary, fontSize: 14, fontWeight: '600' },
+  analyzeWrap: { borderRadius: 20, overflow: 'hidden' },
+  analyzePhoto: { width: '100%', height: 260 },
+  analyzeDim: {
+    ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  analyzeText: { textAlign: 'center', marginTop: 14, fontSize: 15, color: colors.textGray, fontWeight: '600' },
+  resultPhoto: { width: '100%', height: 150, borderRadius: 16 },
+  resultCard: { backgroundColor: colors.card, borderRadius: 20, padding: 18, gap: 14, ...SHADOW },
+  confRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  confDot: { width: 8, height: 8, borderRadius: 4 },
+  confText: { fontSize: 13, fontWeight: '700' },
   nameInput: {
-    borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
-    padding: 14, fontSize: 16, backgroundColor: '#f9f9f9',
+    fontSize: 18, fontWeight: '700', color: colors.text, paddingVertical: 8,
+    borderBottomWidth: 1.5, borderBottomColor: colors.divider,
   },
-  inputWarning: { borderColor: COLORS.danger },
   variantsLoading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  variantsLoadingText: { color: COLORS.textGray, fontSize: 13 },
-  variantsBox: { gap: 8 },
-  variantsTitle: { fontSize: 13, color: COLORS.textGray },
-  variantsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  variantChip: {
-    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20,
-    backgroundColor: COLORS.bg, borderWidth: 1.5, borderColor: COLORS.borderLight,
+  variantsLoadingText: { color: colors.textGray, fontSize: 13 },
+  hintLabel: { fontSize: 13, color: colors.textGray },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20,
+    backgroundColor: colors.chip,
   },
-  variantChipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary },
-  variantChipText: { fontSize: 13, color: '#666', fontWeight: '500' },
-  variantChipTextActive: { color: COLORS.primary },
-  recalcBtn: { backgroundColor: COLORS.protein, borderRadius: 12, padding: 12, alignItems: 'center' },
-  recalcBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '600' },
-  portionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  portionInput: {
-    flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12,
-    padding: 14, fontSize: 18, fontWeight: '600', backgroundColor: '#f9f9f9',
+  chipActive: { backgroundColor: colors.primary },
+  chipText: { fontSize: 13, color: colors.chipText, fontWeight: '500' },
+  chipTextActive: { color: '#fff', fontWeight: '600' },
+  chipDashed: {
+    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20,
+    borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.textGray,
   },
-  portionUnit: { fontSize: 18, color: COLORS.textGray },
-  portionHint: { fontSize: 12, color: COLORS.textLight },
-  macros: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    backgroundColor: '#f9f9f9', borderRadius: 12, padding: 16,
+  customRow: { flexDirection: 'row', alignItems: 'center', gap: 8, width: '100%' },
+  customInput: {
+    flex: 1, fontSize: 13.5, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12,
+    borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.inputBg, color: colors.text,
   },
-  macroItem: { alignItems: 'center' },
-  macroValue: { fontSize: 18, fontWeight: 'bold' },
-  macroLabel: { fontSize: 11, color: COLORS.textGray, marginTop: 2 },
-  aminoToggle: { alignItems: 'center', padding: 8 },
-  aminoToggleText: { color: COLORS.primary, fontSize: 13, fontWeight: '500' },
-  aminoBox: { backgroundColor: '#f9f9f9', borderRadius: 12, padding: 12, gap: 2 },
-  aminoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  aminoName: { fontSize: 13, color: '#444', textTransform: 'capitalize' },
-  aminoVal: { fontSize: 13, fontWeight: '500' },
-  favoriteBtn: {
-    backgroundColor: COLORS.white, borderRadius: 12, padding: 14, alignItems: 'center',
-    borderWidth: 2, borderColor: COLORS.primary, marginTop: 8,
+  customOk: { backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16 },
+  customOkText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  recalcBtn: { backgroundColor: colors.protein, borderRadius: 12, padding: 12, alignItems: 'center' },
+  recalcBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  gramsRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: colors.inputBg, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 14,
   },
-  favoriteBtnText: { color: COLORS.primary, fontSize: 15, fontWeight: '600' },
+  gramsLabel: { fontSize: 14, color: colors.textGray },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepBtn: {
+    width: 30, height: 30, borderRadius: 9, backgroundColor: colors.card,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  stepBtnText: { fontSize: 17, fontWeight: '700', color: colors.text },
+  gramsInput: { minWidth: 52, textAlign: 'center', fontSize: 15, fontWeight: '700', color: colors.text, padding: 4 },
+  gramsUnit: { fontSize: 14, color: colors.textGray },
+  macroGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  macroCell: {
+    width: '48%', flexGrow: 1, backgroundColor: colors.inputBg, borderRadius: 14,
+    padding: 14, alignItems: 'center', gap: 2,
+  },
+  macroCellValue: { fontSize: 20, fontWeight: '800' },
+  macroCellLabel: { fontSize: 12, color: colors.textGray },
+  aminoToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
+  aminoToggleText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  aminoBox: { backgroundColor: colors.inputBg, borderRadius: 12, padding: 14, gap: 8 },
+  aminoRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  aminoName: { fontSize: 13, color: colors.text },
+  aminoVal: { fontSize: 13, fontWeight: '600', color: colors.textGray },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  favBtn: {
+    flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
+    borderWidth: 2, borderColor: colors.primary, borderRadius: 16, paddingVertical: 15,
+  },
+  favBtnText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
   saveBtn: {
-    backgroundColor: COLORS.primary, borderRadius: 12,
-    padding: 16, alignItems: 'center',
+    flex: 1.4, backgroundColor: colors.primary, borderRadius: 16,
+    paddingVertical: 16, alignItems: 'center',
   },
-  saveBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '600' },
+  saveBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  retakeBtn: { alignItems: 'center', padding: 8 },
+  retakeText: { color: colors.textGray, fontSize: 14, textDecorationLine: 'underline' },
 });

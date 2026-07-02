@@ -47,10 +47,12 @@ export async function saveApiKey(key) {
 }
 
 // ===== Активность на сегодня =====
+// Хранит только уровень ({ level }); норма калорий считается из профиля,
+// а не из активности (по новому дизайну).
 
 export async function getActivity() {
   const data = await AsyncStorage.getItem('activity_today');
-  return data ? JSON.parse(data) : { level: 'normal', calories: 2400 };
+  return data ? JSON.parse(data) : null;
 }
 
 export async function saveActivity(activity) {
@@ -141,4 +143,14 @@ export async function exportAllData() {
 export async function importAllData(json) {
   const data = JSON.parse(json);
   await AsyncStorage.multiSet(Object.entries(data));
+}
+
+// ===== Тема =====
+
+export async function getThemeMode() {
+  return await AsyncStorage.getItem('theme_mode');
+}
+
+export async function saveThemeMode(mode) {
+  await AsyncStorage.setItem('theme_mode', mode);
 }
